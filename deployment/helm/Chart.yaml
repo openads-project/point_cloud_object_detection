@@ -1,9 +1,9 @@
 apiVersion: v2
 name: point-cloud-object-detection
-version: 4.0.1
-appVersion: 4.0.1
+version: 4.0.2
+appVersion: 4.0.2
 description: ROS 2 Object Detection in Point Clouds for Automated Driving
 dependencies:
   - repository: oci://ghcr.io/openads-project/openads-helm
     name: openadservice
-    version: 1.3.0
+    version: 1.3.1-feature-pvc-volume-mount
