@@ -1,7 +1,7 @@
 services:
 
   point-cloud-object-detection:
-    image: ghcr.io/openads-project/point_cloud_object_detection:v4.0.1
+    image: ghcr.io/openads-project/point_cloud_object_detection:v4.0.2
     environment:
       # --- name ------
       NAMESPACE: /
