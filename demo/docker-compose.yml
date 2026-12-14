@@ -11,7 +11,7 @@ x-gpu-reservation: &gpu_reservation
 
 x-model-mount: &model_mount
   type: image
-  source: ${MODEL_IMAGE:-ghcr.io/openads-project/point_cloud_object_detection/model:v1.1.0-onnx-int8}
+  source: ${MODEL_IMAGE:-ghcr.io/openads-project/point_cloud_object_detection/model:v1.1.1-onnx-fp16}
   target: /models
   read_only: true
   image:
