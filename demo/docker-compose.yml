@@ -1,5 +1,5 @@
 include:
-  - oci://ghcr.io/openads-project/point_cloud_object_detection/compose:v3.1.1
+  - oci://ghcr.io/openads-project/point_cloud_object_detection/compose:v4.0.2
   - oci://ghcr.io/thinking-cars/autonomy_datasets/compose:v1.8.0
 
 x-model-mount: &model_mount
@@ -32,6 +32,7 @@ services:
     depends_on:
       triton-server:
         condition: service_healthy
+    image: ghcr.io/openads-project/point_cloud_object_detection:v4.0.2-slim  # use slim image
     ipc: "service:triton-server"
     environment:
       NAME: demo
