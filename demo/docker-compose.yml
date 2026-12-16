@@ -1,6 +1,6 @@
 include:
   - oci://ghcr.io/openads-project/point_cloud_object_detection/compose:v3.1.1
-  - oci://ghcr.io/thinking-cars/autonomy_datasets/compose:v1.7.0
+  - oci://ghcr.io/thinking-cars/autonomy_datasets/compose:v1.8.0
 
 x-model-mount: &model_mount
   type: image
@@ -138,7 +138,6 @@ services:
     volumes:
       - ${DATASET_DIR:-./data/datasets}:/datasets
       - ./config/autonomy_datasets.${DATASET}.params.yml:/params.yml:ro
-    image: ghcr.io/thinking-cars/autonomy_datasets:latest_fix-deps_ci  # TODO: remove once released
 
   pcd-publisher:
     profiles: [pcd]
