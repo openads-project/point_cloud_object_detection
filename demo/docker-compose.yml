@@ -10,6 +10,8 @@ x-model-mount: &model_mount
   image:
     subpath: models
 
+x-monitoring-image: &monitoring_image ${MONITORING_IMAGE:-ghcr.io/openads-project/monitoring:v26.12.8}
+
 services:
 
   ## DETECTION ##
@@ -45,7 +47,7 @@ services:
     extends:
       file: ./docker-compose.template.yml
       service: ros2-service
-    image: ghcr.io/openads-project/monitoring:v1.0.0
+    image: *monitoring_image
     volumes:
       - ./services/visualization-sync/synchronize_detections.py:/opt/demo/synchronize_detections.py:ro
     command: >
@@ -73,7 +75,7 @@ services:
     extends:
       file: ./docker-compose.template.yml
       service: ros2-service
-    image: ghcr.io/openads-project/monitoring:v1.0.0
+    image: *monitoring_image
     depends_on:
       visualization-sync:
         condition: service_started
@@ -95,14 +97,14 @@ services:
     extends:
       file: ./docker-compose.template.yml
       service: ros2-x11-service
-    image: ghcr.io/openads-project/monitoring:v1.0.0
+    image: *monitoring_image
     command: bash -lc "rqt --standalone rqt_reconfigure --ros-args -r __node:=ros_parameter_gui"
 
   rviz:
     extends:
       file: ./docker-compose.template.yml
       service: ros2-x11-service
-    image: ghcr.io/openads-project/monitoring:v1.0.0
+    image: *monitoring_image
     depends_on:
       point-cloud-object-detection:
         condition: service_started
