@@ -1,0 +1,11 @@
+/**/*:
+  ros__parameters:
+
+    dataset: nvidia_physicalai_av_dataset
+    dataset_split: val  # all, train, val, test
+    nvidia_filter_countries: Germany  # United States,Germany,France,Italy,Sweden,Spain,Portugal,Greece,Austria,Finland,Croatia,Netherlands,Denmark,Slovenia,Estonia,Slovakia,Belgium,Czechia,Lithuania,Poland,Romania,Luxembourg,Latvia,Hungary,Bulgaria
+
+    # topics to publish, as patterns of topic names; '*' matches any characters including '/', and a
+    # pattern also matches the topics below the namespace it names, e.g. 'camera_*' or 'object_list/lidar_01'
+    include_topics: ["tf*", "ego_data", "object_list", "lidar*"]
+    exclude_topics: []
