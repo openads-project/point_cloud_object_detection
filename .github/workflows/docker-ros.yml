@@ -51,7 +51,7 @@ jobs:
           platform: ${{ matrix.platform }}
           target: dev,run
           enable-singlearch-push: true
-          base-image: rwthika/ros2-triton:jazzy
+          base-image: rwthika/ros2-triton:jazzy-ros-base-triton2.52.0-v26.11b
           rmw-implementation: rmw_zenoh_cpp
           command: ros2 launch point_cloud_object_detection point_cloud_object_detection.launch.py
           enable-recursive-vcs-import: "false"
