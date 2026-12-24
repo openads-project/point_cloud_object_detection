@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <memory>
 #include <regex>
 #include <sstream>
@@ -92,16 +93,16 @@ bool isSupportedManifestPrecision(const std::string& precision) {
 // callback.
 bool requiresModelReinitializationForParameter(const std::string& name) {
   return name == "prediction.triton_client_timeout_s" || name == "prediction.use_shm" || name == "prediction.cuda_input_shm" ||
-         name == "preprocessing.backend" || name == "preprocessing.point_feature.value_threshold" ||
-         name == "preprocessing.detection_area.z_min" || name == "preprocessing.detection_area.z_max" ||
-         name == "postprocessing.nms.score_mode" || name == "postprocessing.nms.score_threshold" ||
-         name == "preprocessing.no_detection_zone.remove_points" || name == "preprocessing.no_detection_zone.x_min" ||
-         name == "preprocessing.no_detection_zone.x_max" || name == "preprocessing.no_detection_zone.y_min" ||
-         name == "preprocessing.no_detection_zone.y_max" || name == "preprocessing.detection_area.enabled" ||
-         name == "preprocessing.detection_area.center_x" || name == "preprocessing.detection_area.center_y" ||
-         name == "preprocessing.detection_area.radius" || name == "preprocessing.detection_area.bearing_deg" ||
-         name == "preprocessing.detection_area.fov_deg" || name == "preprocessing.detection_area.num_segments" ||
-         name == "prediction.model_repository" || name == "prediction.model_version";
+         name == "preprocessing.backend" || name == "preprocessing.detection_area.z_min" ||
+         name == "preprocessing.detection_area.z_max" || name == "postprocessing.nms.score_mode" ||
+         name == "postprocessing.nms.score_threshold" || name == "preprocessing.no_detection_zone.remove_points" ||
+         name == "preprocessing.no_detection_zone.x_min" || name == "preprocessing.no_detection_zone.x_max" ||
+         name == "preprocessing.no_detection_zone.y_min" || name == "preprocessing.no_detection_zone.y_max" ||
+         name == "preprocessing.detection_area.enabled" || name == "preprocessing.detection_area.center_x" ||
+         name == "preprocessing.detection_area.center_y" || name == "preprocessing.detection_area.radius" ||
+         name == "preprocessing.detection_area.bearing_deg" || name == "preprocessing.detection_area.fov_deg" ||
+         name == "preprocessing.detection_area.num_segments" || name == "prediction.model_repository" ||
+         name == "prediction.model_version";
 }
 
 std::string resolveModelRepositoryPath(const std::string& path) {
@@ -554,6 +555,27 @@ PreparedPointCloudInput preparePointCloudInput(const sensor_msgs::msg::PointClou
   return prepared;
 }
 
+std::optional<PointFeatureCalibrator::Position> vehiclePosition(const CalibrationConfig& config,
+                                                                tf2_ros::Buffer& buffer,
+                                                                const rclcpp::Time& stamp) {
+  if (!config.continuous || !buffer.canTransform(config.reference_frame, config.vehicle_frame, stamp)) return std::nullopt;
+  try {
+    const auto pose = buffer.lookupTransform(config.reference_frame, config.vehicle_frame, stamp);
+    return PointFeatureCalibrator::Position{pose.transform.translation.x, pose.transform.translation.y};
+  } catch (const tf2::TransformException&) {
+    return std::nullopt;
+  }
+}
+
+float readCalibrationFeature(const PreparedPointCloudInput& input, std::size_t index) {
+  const auto point = readPointCloud2PointRecord(*input.msg, index, input.x_offset, input.y_offset, input.z_offset,
+                                                input.feature_offset, input.feature_datatype, input.needs_swap);
+  if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) {
+    return std::numeric_limits<float>::quiet_NaN();
+  }
+  return point.feature;
+}
+
 void decodePreparedPointCloudToPcl(const PreparedPointCloudInput& prepared, PointCloud& point_cloud) {
   const auto& msg_ref = *prepared.msg;
   point_cloud.clear();
@@ -651,6 +673,7 @@ PointCloudObjectDetection::~PointCloudObjectDetection() {
   detection_area_pub_.reset();
   model_bounds_pub_.reset();
 
+  calibration_jump_handler_.reset();
   parameters_callback_.reset();
   tf_listener_.reset();
   tf_buffer_.reset();
@@ -737,6 +760,8 @@ void PointCloudObjectDetection::declareAndLoadParameter(const std::string& name,
 }
 
 void PointCloudObjectDetection::declareParameters() {
+  auto& calibration = params_.calibration;
+
   // clang-format off
   this->declareAndLoadParameter("preprocessing.backend", params_.preprocessing_backend,                                 // name
                                 "Point preprocessing backend: 'cpu' or 'cuda'. If 'cuda' is selected, the node"
@@ -854,7 +879,8 @@ void PointCloudObjectDetection::declareParameters() {
                                 "existence_quality (presence times localization quality), or "
                                 "existence_quality_class (presence times localization quality times highest "
                                 "softmax class probability). Defaults to runtime_defaults.postprocessing.score_mode "
-                                "in the model manifest. Runtime changes reinitialize the model; score thresholds may need retuning.",                                                        // description
+                                "in the model manifest. Runtime changes reinitialize the model; score thresholds "
+                                "may need retuning.",                                                                   // description
                                 true,                                                                                   // add_to_auto_reconfigurable_params
                                 false,                                                                                  // is_required
                                 false,                                                                                  // read_only
@@ -879,17 +905,126 @@ void PointCloudObjectDetection::declareParameters() {
                                 "");                                                                                    // additional_constraints
   this->declareAndLoadParameter("preprocessing.point_feature.value_threshold",
                                 params_.point_feature_value_threshold,                                                  // name
-                                "Point-feature value threshold. Defaults to runtime_defaults.preprocessing"
-                                ".point_feature.value_threshold from the model manifest.",                              // description
+                                "Fallback during calibration or fixed threshold when disabled. Defaults to"
+                                " the model manifest value.",                                                           // description
                                 true,                                                                                   // add_to_auto_reconfigurable_params
                                 false,                                                                                  // is_required
                                 false,                                                                                  // read_only
                                 0.0, 1000000.0, std::nullopt,                                                           // from_value, to_value, step_value
                                 "Must be greater than 0 when value_threshold normalization is used.");                  // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.enable", calibration.enable,                   // name
+                                "Estimate the threshold for models using value_threshold normalization.",               // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.reset_on_time_jump",
+                                calibration.reset_on_time_jump,                                                         // name
+                                "Reset calibration on backward ROS-time jumps.",                                        // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.percentile", calibration.percentile,           // name
+                                "Target percentile in (0, 100].",                                                       // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.samples_per_cloud",
+                                calibration.samples_per_cloud,                                                          // name
+                                "Maximum samples per cloud.",                                                           // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.minimum_samples",
+                                calibration.minimum_samples,                                                            // name
+                                "Minimum samples per estimate.",                                                        // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.startup_duration_sec",
+                                calibration.startup_duration_sec,                                                       // name
+                                "Startup sampling duration in seconds using cloud timestamps.",                         // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.continuous", calibration.continuous,           // name
+                                "Recalibrate while driving. Without TF only startup calibration runs.",                 // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.reference_frame",
+                                calibration.reference_frame,                                                            // name
+                                "Fixed frame for measuring vehicle travel.",                                            // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.vehicle_frame", calibration.vehicle_frame,     // name
+                                "Vehicle frame used to measure travel.",                                                // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.sample_distance_m",
+                                calibration.sample_distance_m,                                                          // name
+                                "Minimum travel between sampled clouds.",                                               // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.window_distance_m",
+                                calibration.window_distance_m,                                                          // name
+                                "Travel covered by the rolling sample window.",                                         // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.update_distance_m",
+                                calibration.update_distance_m,                                                          // name
+                                "Minimum travel between estimates.",                                                    // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.smoothing_factor",
+                                calibration.smoothing_factor,                                                           // name
+                                "Weight of new estimates in (0, 1]. The first driving estimate replaces the startup "
+                                "threshold directly.",                                                                  // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
+  this->declareAndLoadParameter("preprocessing.point_feature.calibration.minimum_relative_change",
+                                calibration.minimum_relative_change,                                                    // name
+                                "Ignore smaller relative changes.",                                                     // description
+                                true,                                                                                   // add_to_auto_reconfigurable_params
+                                false,                                                                                  // is_required
+                                false,                                                                                  // read_only
+                                std::nullopt, std::nullopt, std::nullopt,                                               // from_value, to_value, step_value
+                                "");                                                                                    // additional_constraints
   this->declareAndLoadParameter("preprocessing.detection_area.z_min", params_.detection_area_z_min,                     // name
                                 "Effective preprocessing lower z-bound used for point filtering and tensor "
                                 "construction. Runtime override; defaults to the model manifest z range. Values"
-                                " outside the manifest z range are accepted with a warning.",                         // description
+                                " outside the manifest z range are accepted with a warning.",                           // description
                                 true,                                                                                   // add_to_auto_reconfigurable_params
                                 false,                                                                                  // is_required
                                 false,                                                                                  // read_only
@@ -898,7 +1033,7 @@ void PointCloudObjectDetection::declareParameters() {
   this->declareAndLoadParameter("preprocessing.detection_area.z_max", params_.detection_area_z_max,                     // name
                                 "Effective preprocessing upper z-bound used for point filtering and tensor "
                                 "construction. Runtime override; defaults to the model manifest z range. Values"
-                                " outside the manifest z range are accepted with a warning.",                         // description
+                                " outside the manifest z range are accepted with a warning.",                           // description
                                 true,                                                                                   // add_to_auto_reconfigurable_params
                                 false,                                                                                  // is_required
                                 false,                                                                                  // read_only
@@ -1277,6 +1412,7 @@ void PointCloudObjectDetection::validateParamsOrThrow() const {
     }
   }
 
+  params_.calibration.validate();
   if (!isAllowedPointFeatureField(params_.point_feature_field)) {
     fail("input.point_feature_field", "must be one of: " + allowedPointFeatureFieldsString());
   }
@@ -1666,7 +1802,12 @@ rcl_interfaces::msg::SetParametersResult PointCloudObjectDetection::parametersCa
   bool model_change_on_runtime = false;
   bool publishers_changed = false;
   bool repository_changed = false;
+  bool reset_calibration = false;
   for (const auto& param : parameters) {
+    if (param.get_name().find("preprocessing.point_feature.calibration.") == 0 ||
+        name_in(param.get_name(), {"input.point_feature_field", "prediction.model_repository", "prediction.model_version"})) {
+      reset_calibration = true;
+    }
     if (requiresModelReinitializationForParameter(param.get_name())) {
       model_change_on_runtime = true;
     }
@@ -1757,6 +1898,11 @@ rcl_interfaces::msg::SetParametersResult PointCloudObjectDetection::parametersCa
       RCLCPP_ERROR(this->get_logger(), "Failed to reinitialize model: %s", e.what());
       return result;
     }
+  }
+
+  if (reset_calibration) {
+    std::lock_guard<std::mutex> model_lock(model_mutex_);
+    calibrator_.reset();
   }
 
   // Defer publisher reconfiguration to normal execution context.
@@ -1942,6 +2088,16 @@ void PointCloudObjectDetection::setup() {
   // create a transform buffer and listener
   tf_buffer_ = std::make_unique<tf2_ros::Buffer>(this->get_clock());
   tf_listener_ = std::make_shared<tf2_ros::TransformListener>(*tf_buffer_);
+
+  // The clock callback must not take model_mutex_ while inference may be querying TF.
+  rcl_jump_threshold_t threshold{};
+  threshold.min_backward.nanoseconds = -1;
+  calibration_jump_handler_ = get_clock()->create_jump_callback(
+      nullptr,
+      [this](const rcl_time_jump_t& jump) {
+        if (jump.delta.nanoseconds < 0) calibration_jump_pending_.store(true);
+      },
+      threshold);
 
   // Use a non-owning node handle to avoid ownership cycles with transport
   // plugins.
@@ -2473,6 +2629,41 @@ void PointCloudObjectDetection::predict(const sensor_msgs::msg::PointCloud2::Con
       }
       detection_model_->setAuxiliaryGridMapRequest(AuxiliaryGridMapRequest{need_density_grid_map, need_dynamic_grid_map});
       auto* pbod_model = dynamic_cast<PBODModel*>(detection_model_.get());
+      if (pbod_model != nullptr && model_config_.point_feature_normalization_type == "value_threshold") {
+        float threshold = model_config_.point_feature_value_threshold;
+        if (params_.calibration.enable && params_snapshot.point_feature_field == params_.point_feature_field) {
+          const rclcpp::Time stamp(msg->header.stamp);
+          const bool jumped = calibration_jump_pending_.exchange(false);
+          if (!calibrator_) {
+            calibrator_.emplace(params_.calibration);
+          } else if (jumped) {
+            calibrator_->onBackwardTimeJump(stamp.seconds());
+            if (params_.calibration.reset_on_time_jump) {
+              RCLCPP_INFO(get_logger(), "Reset point feature calibration after backward ROS-time jump");
+            }
+          }
+          const auto& calibration = params_.calibration;
+          const auto position = vehiclePosition(calibration, *tf_buffer_, stamp);
+          if (calibration.continuous && !position) {
+            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 10000,
+                                 "TF from '%s' to '%s' unavailable at cloud timestamp. Distance-based point feature "
+                                 "calibration is paused until TF is available.",
+                                 calibration.vehicle_frame.c_str(), calibration.reference_frame.c_str());
+          }
+          calibrator_->observe(stamp.seconds(), position, prepared_input.total_points,
+                               [&prepared_input](std::size_t i) { return readCalibrationFeature(prepared_input, i); });
+          if (const auto result = calibrator_->poll()) {
+            if (*result > 0) {
+              RCLCPP_INFO(get_logger(), "Calibrated %s threshold to %.3f (P%.2f)", params_.point_feature_field.c_str(), *result,
+                          params_.calibration.percentile);
+            } else {
+              RCLCPP_WARN(get_logger(), "Insufficient samples or invalid point feature percentile. Keeping previous threshold.");
+            }
+          }
+          threshold = calibrator_->threshold().value_or(threshold);
+        }
+        pbod_model->setPointFeatureValueThreshold(threshold);
+      }
       const bool can_use_direct_preprocess = pbod_model != nullptr && !need_point_cloud;
       if (can_use_direct_preprocess) {
         pbod_model->prepareModelInputFromPointCloud2(*prepared_input.msg, prepared_input.x_offset, prepared_input.y_offset,

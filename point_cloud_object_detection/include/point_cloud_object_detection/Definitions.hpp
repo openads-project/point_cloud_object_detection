@@ -15,6 +15,7 @@
 #include <perception_msgs_utils/object_access.hpp>
 #include <tf2_sensor_msgs/tf2_sensor_msgs.hpp>
 
+#include "PointFeatureCalibrator.hpp"
 #include "pcod_common/bounding_box.hpp"
 #include "pcod_common/pbod_postprocess.hpp"
 
@@ -99,6 +100,7 @@ struct Params {
   double nms_iou_threshold = 0.0;
   int64_t nms_max_num_objects = 0;
   double output_class_score_threshold = 0.0;
+  CalibrationConfig calibration;
   double point_feature_value_threshold = 0.0;
 
   // Optional no-detection rectangle (in inference_frame) where detections are

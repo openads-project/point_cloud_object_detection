@@ -320,6 +320,9 @@ class PointCloudObjectDetection : public rclcpp::Node {
   std::mutex model_mutex_;
 
   std::unique_ptr<Model> detection_model_;
+  std::optional<PointFeatureCalibrator> calibrator_;
+  std::atomic<bool> calibration_jump_pending_{false};
+  rclcpp::JumpHandler::SharedPtr calibration_jump_handler_;
   pcod_common::NmsConfig nms_config_;
   std::atomic<bool> model_ready_{false};
   std::atomic<bool> publishers_update_pending_{false};

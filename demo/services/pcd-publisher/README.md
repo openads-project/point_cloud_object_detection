@@ -18,9 +18,10 @@ transformed to `base_link` (origin at the rear-axle center on the ground).
 Configure the
 [detector parameters](../../config/point_cloud_object_detection.pcd.params.yml):
 set `input.point_feature_field` to `intensity` or `reflectivity` to match the
-PCDs, set
-`preprocessing.point_feature.value_threshold` to roughly its 99th percentile
-for normalization, and adjust other parameters as needed.
+PCDs. With a [calibration-enabled image](../../README.md#detector-image-and-calibration),
+the detector estimates the 99th percentile at startup. For a fixed
+threshold, disable `preprocessing.point_feature.calibration.enable` and set
+`preprocessing.point_feature.value_threshold`.
 
 Run from the repository root:
 
