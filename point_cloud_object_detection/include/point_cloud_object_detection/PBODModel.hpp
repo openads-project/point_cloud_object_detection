@@ -29,6 +29,7 @@ namespace point_cloud_object_detection {
 
 class PBODModel : public Model {
  public:
+  /** @brief Update the CPU and CUDA normalization divisor between inference calls. */
   void setPointFeatureValueThreshold(float threshold);
 
   static constexpr const char* kInputNamePointFeatures = "point_features";
@@ -164,6 +165,9 @@ class PBODModel : public Model {
   bool populateModelInputOnGpuToDevice(
       float* point_features, std::int64_t* pillar_ids, bool* valid_mask, bool* pillar_masks, int num_selected);
 
+  /** @return CPU preprocessor with the current normalization and geometric filters. */
+  pcod_common::PointPreprocessor makePointPreprocessor() const;
+
   const ModelConfig model_config_;
   pcod_common::PillarGrid pillar_grid_;
   pcod_common::PbodPostprocessConfig postprocess_config_;
@@ -179,7 +183,6 @@ class PBODModel : public Model {
   const float voxel_y_;
   const pcod_common::PointFeatureNormalizationType normalization_type_;
   float value_threshold_;
-  pcod_common::PointPreprocessor makePointPreprocessor() const;
   const float min_value_;
   const float max_value_;
   const float norm_epsilon_;

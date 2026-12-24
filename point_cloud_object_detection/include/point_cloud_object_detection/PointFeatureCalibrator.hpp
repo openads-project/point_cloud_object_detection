@@ -30,6 +30,7 @@ struct CalibrationConfig {
   double smoothing_factor = 0.2;
   double minimum_relative_change = 0.05;
 
+  /** @throws std::invalid_argument if sampling, motion or smoothing settings are invalid. */
   void validate() const;
 };
 
@@ -41,11 +42,15 @@ class PointFeatureCalibrator {
   };
   using ReadFeature = std::function<float(std::size_t)>;
 
+  /** @brief Start with empty sample buffers and validate the calibration settings. */
   explicit PointFeatureCalibrator(const CalibrationConfig& config);
+  /** @brief Reset calibration or rebase retained samples to the first cloud after a ROS clock rewind. */
   void onBackwardTimeJump(double next_stamp);
+  /** @brief Sample a cloud during startup or after sufficient travel. Ignore stale timestamps. */
   void observe(double stamp, std::optional<Position> position, std::size_t points, const ReadFeature& read);
-  // A zero result signals an unusable estimate. No result means no change.
+  /** @return Updated threshold, zero for an invalid estimate, or no value when unchanged. */
   std::optional<float> poll();
+  /** @return Last accepted normalization divisor, or no value before calibration succeeds. */
   std::optional<float> threshold() const { return threshold_; }
 
  private:
@@ -54,9 +59,13 @@ class PointFeatureCalibrator {
     std::vector<float> values;
   };
 
+  /** @return Whether the vehicle has traveled far enough to sample another cloud. */
   bool advance(double stamp, std::optional<Position> position);
+  /** @brief Maintain a bounded reservoir until the startup interval elapses. */
   void collectStartup(double stamp, const std::vector<float>& values);
+  /** @brief Evict expired samples and schedule a percentile estimate when due. */
   void collectMotion(std::vector<float> values);
+  /** @brief Compute the percentile asynchronously from a snapshot of the startup or motion samples. */
   void estimate(std::vector<float> samples, bool motion);
 
   CalibrationConfig config_;

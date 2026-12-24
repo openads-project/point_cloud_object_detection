@@ -79,21 +79,21 @@ flowchart LR
 | `postprocessing.nms.max_num_objects` | `int` | - | Maximum number of objects after NMS. Defaults to runtime_defaults.postprocessing.nms.max_num_objects from the model manifest. |
 | `postprocessing.nms.score_mode` | `string` | `"existence_quality"` | Confidence published in existence_probability and used for NMS filtering and ranking: existence (presence only), existence_quality (presence times localization quality), or existence_quality_class (presence times localization quality times highest softmax class probability). Defaults to runtime_defaults.postprocessing.score_mode in the model manifest. Runtime changes reinitialize the model; score thresholds may need retuning. |
 | `input.point_feature_field` | `string` | `"intensity"` | Single-feature source: 'intensity' or 'reflectivity' |
-| `preprocessing.point_feature.value_threshold` | `float` | manifest | Fallback during calibration or fixed threshold when calibration is disabled |
-| `preprocessing.point_feature.calibration.enable` | `bool` | `true` | Estimate the threshold for models using `value_threshold` normalization |
-| `preprocessing.point_feature.calibration.reset_on_time_jump` | `bool` | `true` | Reset samples and threshold on backward ROS-time jumps. Set to `false` to retain calibration across bag loops. |
-| `preprocessing.point_feature.calibration.percentile` | `float` | `99.0` | Target percentile of the raw input feature in (0, 100] |
-| `preprocessing.point_feature.calibration.startup_duration_sec` | `float` | `30.0` | Startup sampling duration in cloud timestamp seconds |
-| `preprocessing.point_feature.calibration.samples_per_cloud` | `int` | `2048` | Maximum rotating stratified samples per cloud |
-| `preprocessing.point_feature.calibration.minimum_samples` | `int` | `20000` | Minimum valid samples per estimate |
+| `preprocessing.point_feature.value_threshold` | `float` | `0.0F` | Fallback during calibration or fixed threshold when disabled. Defaults to the model manifest value. |
+| `preprocessing.point_feature.calibration.enable` | `bool` | `true` | Estimate the threshold for models using value_threshold normalization. |
+| `preprocessing.point_feature.calibration.reset_on_time_jump` | `bool` | `true` | Reset calibration on backward ROS-time jumps. |
+| `preprocessing.point_feature.calibration.percentile` | `float` | `99.0` | Target percentile in (0, 100]. |
+| `preprocessing.point_feature.calibration.samples_per_cloud` | `int` | `2048` | Maximum samples per cloud. |
+| `preprocessing.point_feature.calibration.minimum_samples` | `int` | `20000` | Minimum samples per estimate. |
+| `preprocessing.point_feature.calibration.startup_duration_sec` | `float` | `30.0` | Startup sampling duration in seconds using cloud timestamps. |
 | `preprocessing.point_feature.calibration.continuous` | `bool` | `true` | Recalibrate while driving. Without TF only startup calibration runs. |
-| `preprocessing.point_feature.calibration.reference_frame` | `string` | `"map"` | Fixed frame for measuring travel |
-| `preprocessing.point_feature.calibration.vehicle_frame` | `string` | `"base_link"` | Vehicle frame tracked at cloud timestamps |
-| `preprocessing.point_feature.calibration.sample_distance_m` | `float` | `5.0` | Minimum travel between sampled clouds |
-| `preprocessing.point_feature.calibration.window_distance_m` | `float` | `500.0` | Travel covered by the rolling sample window |
-| `preprocessing.point_feature.calibration.update_distance_m` | `float` | `50.0` | Minimum travel between estimates |
+| `preprocessing.point_feature.calibration.reference_frame` | `string` | `"map"` | Fixed frame for measuring vehicle travel. |
+| `preprocessing.point_feature.calibration.vehicle_frame` | `string` | `"base_link"` | Vehicle frame used to measure travel. |
+| `preprocessing.point_feature.calibration.sample_distance_m` | `float` | `5.0` | Minimum travel between sampled clouds. |
+| `preprocessing.point_feature.calibration.window_distance_m` | `float` | `500.0` | Travel covered by the rolling sample window. |
+| `preprocessing.point_feature.calibration.update_distance_m` | `float` | `50.0` | Minimum travel between estimates. |
 | `preprocessing.point_feature.calibration.smoothing_factor` | `float` | `0.2` | Weight of new estimates in (0, 1]. The first driving estimate replaces the startup threshold directly. |
-| `preprocessing.point_feature.calibration.minimum_relative_change` | `float` | `0.05` | Ignore smaller relative changes after the first driving estimate |
+| `preprocessing.point_feature.calibration.minimum_relative_change` | `float` | `0.05` | Ignore smaller relative changes. |
 | `preprocessing.detection_area.z_min` | `float` | `0.0` | Effective preprocessing lower z-bound used for point filtering and tensor construction. Runtime override; defaults to the model manifest z range. Values outside the manifest z range are accepted with a warning. |
 | `preprocessing.detection_area.z_max` | `float` | `0.0` | Effective preprocessing upper z-bound used for point filtering and tensor construction. Runtime override; defaults to the model manifest z range. Values outside the manifest z range are accepted with a warning. |
 | `preprocessing.no_detection_zone.enabled` | `bool` | `false` | Enable rectangular no-detection zone in inference_frame |

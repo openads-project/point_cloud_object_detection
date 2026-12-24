@@ -160,6 +160,7 @@ void testValidation() {
 }
 }  // namespace
 
+/** @brief Exercise startup and motion calibration, clock rewinds and parameter validation. */
 int main() {
   testStartup();
   testStartupOnly();
