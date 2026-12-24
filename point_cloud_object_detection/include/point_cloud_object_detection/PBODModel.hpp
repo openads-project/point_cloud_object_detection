@@ -29,6 +29,8 @@ namespace point_cloud_object_detection {
 
 class PBODModel : public Model {
  public:
+  void setPointFeatureValueThreshold(float threshold);
+
   static constexpr const char* kInputNamePointFeatures = "point_features";
   static constexpr const char* kInputNamePillarIds = "pillar_ids";
   static constexpr const char* kInputNameValidMask = "valid_mask";
@@ -176,7 +178,8 @@ class PBODModel : public Model {
   const float voxel_x_;
   const float voxel_y_;
   const pcod_common::PointFeatureNormalizationType normalization_type_;
-  const float value_threshold_;
+  float value_threshold_;
+  pcod_common::PointPreprocessor makePointPreprocessor() const;
   const float min_value_;
   const float max_value_;
   const float norm_epsilon_;

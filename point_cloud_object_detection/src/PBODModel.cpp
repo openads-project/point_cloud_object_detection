@@ -82,6 +82,37 @@ void PBODModel::validateInterface(const triton_cpp::TritonInterface& triton_inte
   }
 }
 
+void PBODModel::setPointFeatureValueThreshold(float threshold) {
+  if (value_threshold_ == threshold) return;
+  value_threshold_ = threshold;
+  point_preprocessor_ = makePointPreprocessor();
+}
+
+pcod_common::PointPreprocessor PBODModel::makePointPreprocessor() const {
+  return pcod_common::PointPreprocessor({x_min_,
+                                         x_max_,
+                                         y_min_,
+                                         y_max_,
+                                         z_min_,
+                                         z_max_,
+                                         normalization_type_,
+                                         value_threshold_,
+                                         min_value_,
+                                         max_value_,
+                                         norm_epsilon_,
+                                         remove_points_in_zone_,
+                                         nd_x_min_,
+                                         nd_x_max_,
+                                         nd_y_min_,
+                                         nd_y_max_,
+                                         det_area_remove_outside_,
+                                         da_cx_,
+                                         da_cy_,
+                                         da_radius_,
+                                         da_bearing_rad_,
+                                         da_fov_rad_});
+}
+
 PBODModel::PBODModel(triton_cpp::TritonInterface& triton_interface, const ModelConfig& model_config)
     : Model(triton_interface),
       model_config_{model_config},
@@ -114,28 +145,7 @@ PBODModel::PBODModel(triton_cpp::TritonInterface& triton_interface, const ModelC
       da_radius_{static_cast<float>(model_config_.detection_area_radius)},
       da_bearing_rad_{static_cast<float>(model_config_.detection_area_bearing_deg * M_PI / 180.0)},
       da_fov_rad_{static_cast<float>(model_config_.detection_area_fov_deg * M_PI / 180.0)},
-      point_preprocessor_({x_min_,
-                           x_max_,
-                           y_min_,
-                           y_max_,
-                           z_min_,
-                           z_max_,
-                           normalization_type_,
-                           value_threshold_,
-                           min_value_,
-                           max_value_,
-                           norm_epsilon_,
-                           remove_points_in_zone_,
-                           nd_x_min_,
-                           nd_x_max_,
-                           nd_y_min_,
-                           nd_y_max_,
-                           det_area_remove_outside_,
-                           da_cx_,
-                           da_cy_,
-                           da_radius_,
-                           da_bearing_rad_,
-                           da_fov_rad_}) {
+      point_preprocessor_(makePointPreprocessor()) {
   if (useCudaPreprocessing(model_config_) && !cuda_preprocess_context_.isAvailable()) {
     throw std::runtime_error(
         "CUDA preprocessing was requested via preprocessing.backend='cuda', "

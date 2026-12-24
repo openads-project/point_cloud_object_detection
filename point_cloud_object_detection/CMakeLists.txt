@@ -115,6 +115,7 @@ endif()
 add_library(
   ${PROJECT_NAME}_lib SHARED
   src/Model.cpp
+  src/PointFeatureCalibrator.cpp
   src/PBODModel.cpp
   src/PointCloudObjectDetection.cpp
   src/Utils.cpp
@@ -179,6 +180,11 @@ install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
 if(BUILD_TESTING)
   find_package(ament_cmake_test REQUIRED)
 
+  add_executable(test_point_feature_calibrator tests/test_point_feature_calibrator.cpp src/PointFeatureCalibrator.cpp)
+  target_include_directories(test_point_feature_calibrator PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_compile_features(test_point_feature_calibrator PRIVATE cxx_std_17)
+  ament_add_test(test_point_feature_calibrator COMMAND $<TARGET_FILE:test_point_feature_calibrator> GENERATE_RESULT_FOR_RETURN_CODE_ZERO)
+
   add_executable(test_pbod_feature_utils tests/test_pbod_feature_utils.cpp)
   target_include_directories(test_pbod_feature_utils PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
   ament_add_test(test_pbod_feature_utils COMMAND $<TARGET_FILE:test_pbod_feature_utils> GENERATE_RESULT_FOR_RETURN_CODE_ZERO)
@@ -209,6 +215,8 @@ if(BUILD_TESTING)
   set(AMENT_LINT_AUTO_FILE_EXCLUDE pcod-common)
   find_package(ament_lint_auto REQUIRED)
   set(ament_cmake_clang_format_CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../.vscode/format/.clang-format)
+  # Keep the full compilation database within the ament lint timeout.
+  set(ament_cmake_clang_tidy_JOBS 3 CACHE STRING "Parallel clang-tidy jobs")
   set(ament_cmake_clang_tidy_CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../.vscode/lint/.clang-tidy)
   set(ament_cmake_flake8_CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/../.vscode/lint/ament_flake8.ini)
   ament_lint_auto_find_test_dependencies()

@@ -47,14 +47,16 @@ services:
 
   point-cloud-object-detection-driving: &point_cloud_object_detection
     profiles: [driving]
-    image: ghcr.io/openads-project/point_cloud_object_detection:v4.0.2-slim
+    # TODO: Pin ghcr.io/openads-project/point_cloud_object_detection:v4.1.0-slim after release.
+    image: ghcr.io/openads-project/point_cloud_object_detection:latest-slim_feature-point-feature-calibration_ci
     depends_on:
       triton-server:
         condition: service_healthy
     ipc: "service:triton-server"
-    environment:
+    environment: &detector_env
       <<: *ros_common_env
       CUDA_VISIBLE_DEVICES: "0"
+      USE_SIM_TIME: "true"
     deploy:
       <<: *gpu_reservation
     volumes:
@@ -76,12 +78,15 @@ services:
       combined_grid_map_topic:=/demo/combined_grid_map
       static_grid_map_topic:=/demo/static_grid_map
       log_level:=info
-      use_sim_time:=false
+      use_sim_time:=$$USE_SIM_TIME
       "
 
   point-cloud-object-detection-pcd:
     <<: *point_cloud_object_detection
     profiles: [pcd]
+    environment:
+      <<: *detector_env
+      USE_SIM_TIME: "false"
     volumes:
       - ./config/point_cloud_object_detection.pcd.params.yml:/params.yml:ro
       - *model_mount
