@@ -7,7 +7,6 @@ Panels:
         - /Global Options1
         - /Detected Objects1/Appearance Properties1
         - /Detected Objects1/Appearance Properties1/Classification coloring1
-        - /Ground Truth Objects1/Appearance Properties1/Bounding box1
       Splitter Ratio: 0.48051947355270386
     Tree Height: 305
   - Class: rviz_common/Selection
@@ -169,80 +168,44 @@ Visualization Manager:
         Value: false
         Velocity Color: 255; 0; 255
         Velocity scale: 1
-    - Acceleration arrow:
-        Acceleration Color: 255; 0; 0
-        Acceleration scale: 10
-        Use acceleration color: true
-        Value: false
-      Alpha: 1
+    - Alpha: 0.3
       Appearance Properties:
         Bounding box:
           Orientation Indication: false
-          Value: true
+          Value: false
         Classification coloring:
-          ANIMAL: 0; 128; 128
-          BICYCLE: 255; 255; 25
-          BUS: 25; 25; 255
-          CAR: 25; 25; 255
-          MICRO: 25; 255; 255
-          MOTORCYCLE: 255; 255; 25
-          PEDESTRIAN: 25; 255; 255
-          UNKNOWN: 128; 128; 128
-          UTILITY: 25; 25; 255
-          VRU: 25; 255; 255
           Value: false
         Hoverboard:
-          Corner Radius [m]: 0.3499999940395355
+          Corner Radius [m]: 0.15
           Corner Style:
             Round Segments: 12
             Value: Round
           Glow:
-            Glow Height [m]: 0.699999988079071
-            Glow Intensity [0..1]: 0.6000000238418579
-            Value: true
-          Thickness [m]: 0.11999999731779099
-          Value: false
-        Mesh: false
-        Value: " "
-      Class: perception_msgs/ObjectList
-      Color: 0; 255; 0
-      Enabled: false
-      Name: Ground Truth Objects
-      Predictions:
-        Line Color: 0; 255; 0
-        Line Width: 1
-        Prediction Points:
-          Point Color: 255; 170; 0
-          Point Width: 0.5
+            Value: false
+          Thickness [m]: 0.05
           Value: true
-        Probabilities:
-          Char height: 4
-          Value: false
+        Mesh: false
+      Class: perception_msgs/ObjectList
+      Color: 128; 255; 0
+      Enabled: true
+      Name: Visible Ground Truth
+      Predictions:
         Value: false
       Text information:
-        Char height: 0.5
-        Classification: true
-        Classification coloring: true
-        Existence probability: false
-        Object ID: false
-        Value: true
-        Velocity: false
+        Value: false
       Timeout:
-        Duration: 1
         Value: false
       Topic:
         Depth: 5
         Durability Policy: Volatile
-        Filter size: 10
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: /demo/synchronized_ground_truth_objects
-      Value: false
+      Value: true
       Velocity arrow:
-        Use velocity color: true
         Value: false
-        Velocity Color: 255; 0; 255
-        Velocity scale: 1
+      Acceleration arrow:
+        Value: false
     - Bottom Alpha: 0.800000011920929
       Class: rviz_plugins/Geofence
       Color: 25; 255; 0
@@ -407,7 +370,7 @@ Visualization Manager:
         Detection Area: false
         Dynamic Grid Map as Image: true
         Dynamic Map: true
-        Ground Truth Objects: true
+        Visible Ground Truth: true
         Model Bounds: false
         No Detection Zone: false
         No Detection Zone Point Cloud: false
@@ -440,7 +403,7 @@ Visualization Manager:
         Detection Area: false
         Dynamic Grid Map as Image: true
         Dynamic Map: true
-        Ground Truth Objects: true
+        Visible Ground Truth: true
         Model Bounds: false
         No Detection Zone: false
         No Detection Zone Point Cloud: false
@@ -473,7 +436,7 @@ Visualization Manager:
         Detection Area: false
         Dynamic Grid Map as Image: true
         Dynamic Map: true
-        Ground Truth Objects: true
+        Visible Ground Truth: true
         Model Bounds: false
         No Detection Zone: false
         No Detection Zone Point Cloud: false
@@ -541,7 +504,7 @@ Visualization Manager:
   Enabled: true
   Global Options:
     Background Color: 0; 0; 0
-    Fixed Frame: base_link
+    Fixed Frame: map
     Frame Rate: 60
   Name: root
   Tools:
@@ -572,7 +535,7 @@ Visualization Manager:
       Name: Current View
       Near Clip Distance: 0.009999999776482582
       Pitch: 0.9353979825973511
-      Target Frame: lidar_top
+      Target Frame: base_link
       Value: Orbit (rviz_default_plugins)
       Yaw: 1.7053967714309692
     Saved: ~

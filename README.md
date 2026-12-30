@@ -33,7 +33,7 @@ The detector itself does not host the neural network. A [Triton Inference Server
 
 ## 🚀 Quick Start
 
-The [demo](demo) provides an example setup for the `point_cloud_object_detection` node. It can download and replay the [DrivIng dataset](https://doi.org/10.7910/DVN/VBZKDY) with the help of the [autonomy_datasets](https://github.com/thinking-cars/autonomy_datasets) ROS package. Alternatively, it can replay ten PCD files contained in the demo's PCD publisher image. See [Additional dataset demos](demo/README.md) for another example and information on how to process your own data.
+The demo shows live object detections in RViz using LiDAR data recorded by the [karl. research vehicle](https://arxiv.org/abs/2602.08842).
 
 > [!NOTE]
 > Running the demo requires an NVIDIA GPU with compute capability 8.0 or higher, and a host NVIDIA driver compatible with CUDA 13.3 or newer. 8 GB of VRAM is recommended.
@@ -44,53 +44,26 @@ The [demo](demo) provides an example setup for the `point_cloud_object_detection
    xhost +local:
    ```
 
-2. Run the demo with either the `pcd` or `driving` profile.
+2. Start the demo. The initial startup may take a few minutes.
 
-   - Use the `pcd` profile to immediately replay and process the ten PCD files provided by the PCD publisher image. This is by far the fastest way to see example output of the detection node.
+   ```bash
+   cd demo
+   docker compose --profile karl up -d
+   ```
 
-        ```bash
-        cd demo
-        docker compose --profile pcd up -d
-        ```
+3. Stop the demo from the same directory.
 
-   - Alternatively, use the `driving` profile to download, convert, replay, and process the [DrivIng dataset](https://doi.org/10.7910/DVN/VBZKDY).
+   ```bash
+   docker compose --profile karl down
+   ```
 
-        ```bash
-        cd demo
-        docker compose --profile driving up -d
-        ```
-
-        ⚠️ Depending on your bandwidth, it may take **several hours** to start the first run due to the initial download and conversion of the selected sequence. Check the current progress with  
-        `docker compose --profile driving logs -f autonomy-datasets-driving`
-
-        ⚠️ Make sure to comply with the [DrivIng dataset’s license](https://creativecommons.org/licenses/by-nc-nd/4.0/).
-
-        ℹ️ See [point_cloud_object_detection.driving.params.yml](demo/config/point_cloud_object_detection.driving.params.yml) for further configuration options.
-
-        ℹ️ Since a subset of the [DrivIng dataset](https://doi.org/10.7910/DVN/VBZKDY) was used in the training of the [demo model](demo/assets/models/README.md), interpret its apparent performance in the demo with care. Apply the model to your own data to estimate the model performance.
-
-        
-
-3. Stop the demo once you're done:
-
-    - For the `pcd` profile:
-        ```bash
-        cd demo
-        docker compose --profile pcd down
-        ```
-
-    - For the `driving` profile:
-
-        ```bash
-        cd demo
-        docker compose --profile driving down
-        ```
-
-4. Disable the connection to the X server after you're done with the demo:
+4. Revoke X server access.
 
    ```bash
    xhost -local:
    ```
+
+See [Additional dataset demos](demo/README.md) to run DrivIng or NVIDIA PhysicalAI.
 
 #### Interacting Through `rqt`
 
