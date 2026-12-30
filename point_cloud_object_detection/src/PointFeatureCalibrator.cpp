@@ -62,25 +62,30 @@ bool PointFeatureCalibrator::advance(double stamp, std::optional<Position> posit
   return distance_ - sampled_at_ >= config_.sample_distance_m;
 }
 
-void PointFeatureCalibrator::onBackwardTimeJump(double next_stamp) {
+void PointFeatureCalibrator::onBackwardTimeJump() {
+  const auto previous = last_stamp_ ? last_stamp_ : pre_rewind_stamp_;
   if (config_.reset_on_time_jump) {
     *this = PointFeatureCalibrator(config_);
-    return;
   }
-  // Keep the elapsed startup interval and samples, excluding the gap between bag loops.
-  if (started_ && last_stamp_) *started_ = next_stamp - (*last_stamp_ - *started_);
+  pre_rewind_stamp_ = previous;
   last_stamp_.reset();
   anchor_.reset();
 }
 
-void PointFeatureCalibrator::observe(double stamp,
-                                     std::optional<Position> position,
-                                     std::size_t points,
-                                     const ReadFeature& read) {
+void PointFeatureCalibrator::observe(
+    double stamp, double ros_now, std::optional<Position> position, std::size_t points, const ReadFeature& read) {
   if (!std::isfinite(stamp) || points == 0 || (last_stamp_ && stamp <= *last_stamp_)) return;
+  if (pre_rewind_stamp_) {
+    // A previous-loop cloud can arrive after /clock rewinds, even after the first new cloud.
+    // Allow a small lead for independently delivered clock and sensor messages.
+    constexpr double kClockToleranceSec = 0.1;
+    if (stamp > ros_now + kClockToleranceSec) return;
+    if (!last_stamp_ && started_) *started_ = stamp - (*pre_rewind_stamp_ - *started_);
+    if (ros_now >= *pre_rewind_stamp_) pre_rewind_stamp_.reset();
+  }
   const bool moving_sample = config_.continuous && advance(stamp, position);
   last_stamp_ = stamp;
-  if (startup_done_ && !moving_sample) return;
+  if (threshold_ && !moving_sample) return;
 
   // Rotate within each stratum to avoid sampling the same beams on organized scans.
   const auto count = std::min(points, static_cast<std::size_t>(config_.samples_per_cloud));
@@ -93,7 +98,7 @@ void PointFeatureCalibrator::observe(double stamp,
     const float value = read(std::min(index, points - 1));
     if (std::isfinite(value)) values.push_back(value);
   }
-  if (!startup_done_ && !pending_.valid()) collectStartup(stamp, values);
+  if (!threshold_ && !pending_.valid()) collectStartup(stamp, values);
   if (moving_sample) collectMotion(std::move(values));
 }
 
@@ -110,8 +115,9 @@ void PointFeatureCalibrator::collectStartup(double stamp, const std::vector<floa
       if (slot < startup_.size()) startup_[slot] = value;
     }
   }
-  if (stamp - *started_ >= config_.startup_duration_sec) {
-    startup_done_ = true;
+  if (stamp - *started_ >= config_.startup_duration_sec && startup_.size() >= static_cast<std::size_t>(config_.minimum_samples)) {
+    started_.reset();
+    seen_ = 0;
     estimate(std::move(startup_), false);
   }
 }
@@ -134,9 +140,8 @@ void PointFeatureCalibrator::collectMotion(std::vector<float> values) {
 
 void PointFeatureCalibrator::estimate(std::vector<float> samples, bool motion) {
   pending_motion_ = motion;
-  const auto minimum = static_cast<std::size_t>(config_.minimum_samples);
-  pending_ = std::async(std::launch::async, [values = std::move(samples), minimum, percent = config_.percentile]() mutable {
-    return values.size() < minimum ? 0.0F : percentile(std::move(values), percent);
+  pending_ = std::async(std::launch::async, [values = std::move(samples), percent = config_.percentile]() mutable {
+    return percentile(std::move(values), percent);
   });
 }
 
@@ -151,7 +156,7 @@ std::optional<float> PointFeatureCalibrator::poll() {
       candidate = static_cast<float>(*threshold_ + config_.smoothing_factor * delta);
     }
     motion_calibrated_ = true;
-    startup_done_ = true;
+    started_.reset();
     std::vector<float>().swap(startup_);
   }
   threshold_ = candidate;

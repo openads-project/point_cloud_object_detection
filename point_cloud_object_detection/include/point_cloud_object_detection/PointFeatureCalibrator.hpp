@@ -44,10 +44,10 @@ class PointFeatureCalibrator {
 
   /** @brief Start with empty sample buffers and validate the calibration settings. */
   explicit PointFeatureCalibrator(const CalibrationConfig& config);
-  /** @brief Reset calibration or rebase retained samples to the first cloud after a ROS clock rewind. */
-  void onBackwardTimeJump(double next_stamp);
+  /** @brief Reset calibration or retain samples across a ROS clock rewind. */
+  void onBackwardTimeJump();
   /** @brief Sample a cloud during startup or after sufficient travel. Ignore stale timestamps. */
-  void observe(double stamp, std::optional<Position> position, std::size_t points, const ReadFeature& read);
+  void observe(double stamp, double ros_now, std::optional<Position> position, std::size_t points, const ReadFeature& read);
   /** @return Updated threshold, zero for an invalid estimate, or no value when unchanged. */
   std::optional<float> poll();
   /** @return Last accepted normalization divisor, or no value before calibration succeeds. */
@@ -70,6 +70,7 @@ class PointFeatureCalibrator {
 
   CalibrationConfig config_;
   std::optional<double> last_stamp_;
+  std::optional<double> pre_rewind_stamp_;
   std::optional<Position> anchor_;
   double distance_ = 0;
   double sampled_at_ = 0;
@@ -78,7 +79,6 @@ class PointFeatureCalibrator {
   std::deque<Batch> window_;
 
   std::optional<double> started_;
-  bool startup_done_ = false;
   std::vector<float> startup_;
   std::size_t seen_ = 0;
   std::mt19937 random_{42};

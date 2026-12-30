@@ -952,7 +952,8 @@ void PointCloudObjectDetection::declareParameters() {
                                 "");                                                                                    // additional_constraints
   this->declareAndLoadParameter("preprocessing.point_feature.calibration.startup_duration_sec",
                                 calibration.startup_duration_sec,                                                       // name
-                                "Startup sampling duration in seconds using cloud timestamps.",                         // description
+                                "Startup sampling duration in seconds using cloud timestamps. A successful motion-based "
+                                "estimate may complete calibration earlier.",                                           // description
                                 true,                                                                                   // add_to_auto_reconfigurable_params
                                 false,                                                                                  // is_required
                                 false,                                                                                  // read_only
@@ -2637,7 +2638,7 @@ void PointCloudObjectDetection::predict(const sensor_msgs::msg::PointCloud2::Con
           if (!calibrator_) {
             calibrator_.emplace(params_.calibration);
           } else if (jumped) {
-            calibrator_->onBackwardTimeJump(stamp.seconds());
+            calibrator_->onBackwardTimeJump();
             if (params_.calibration.reset_on_time_jump) {
               RCLCPP_INFO(get_logger(), "Reset point feature calibration after backward ROS-time jump");
             }
@@ -2650,14 +2651,14 @@ void PointCloudObjectDetection::predict(const sensor_msgs::msg::PointCloud2::Con
                                  "calibration is paused until TF is available.",
                                  calibration.vehicle_frame.c_str(), calibration.reference_frame.c_str());
           }
-          calibrator_->observe(stamp.seconds(), position, prepared_input.total_points,
+          calibrator_->observe(stamp.seconds(), get_clock()->now().seconds(), position, prepared_input.total_points,
                                [&prepared_input](std::size_t i) { return readCalibrationFeature(prepared_input, i); });
           if (const auto result = calibrator_->poll()) {
             if (*result > 0) {
               RCLCPP_INFO(get_logger(), "Calibrated %s threshold to %.3f (P%.2f)", params_.point_feature_field.c_str(), *result,
                           params_.calibration.percentile);
             } else {
-              RCLCPP_WARN(get_logger(), "Insufficient samples or invalid point feature percentile. Keeping previous threshold.");
+              RCLCPP_WARN(get_logger(), "Invalid point feature percentile. Keeping previous threshold.");
             }
           }
           threshold = calibrator_->threshold().value_or(threshold);

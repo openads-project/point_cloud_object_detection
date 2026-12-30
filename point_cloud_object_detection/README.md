@@ -85,7 +85,7 @@ flowchart LR
 | `preprocessing.point_feature.calibration.percentile` | `float` | `99.0` | Target percentile in (0, 100]. |
 | `preprocessing.point_feature.calibration.samples_per_cloud` | `int` | `2048` | Maximum samples per cloud. |
 | `preprocessing.point_feature.calibration.minimum_samples` | `int` | `20000` | Minimum samples per estimate. |
-| `preprocessing.point_feature.calibration.startup_duration_sec` | `float` | `30.0` | Startup sampling duration in seconds using cloud timestamps. |
+| `preprocessing.point_feature.calibration.startup_duration_sec` | `float` | `30.0` | Startup sampling duration in seconds using cloud timestamps. A successful motion-based estimate may complete calibration earlier. |
 | `preprocessing.point_feature.calibration.continuous` | `bool` | `true` | Recalibrate while driving. Without TF only startup calibration runs. |
 | `preprocessing.point_feature.calibration.reference_frame` | `string` | `"map"` | Fixed frame for measuring vehicle travel. |
 | `preprocessing.point_feature.calibration.vehicle_frame` | `string` | `"base_link"` | Vehicle frame used to measure travel. |
