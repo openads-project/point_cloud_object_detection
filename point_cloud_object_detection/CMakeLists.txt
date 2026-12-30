@@ -115,6 +115,7 @@ endif()
 add_library(
   ${PROJECT_NAME}_lib SHARED
   src/Model.cpp
+  src/PointFeatureCalibrator.cpp
   src/PBODModel.cpp
   src/PointCloudObjectDetection.cpp
   src/Utils.cpp
@@ -178,6 +179,11 @@ install(DIRECTORY config DESTINATION share/${PROJECT_NAME})
 
 if(BUILD_TESTING)
   find_package(ament_cmake_test REQUIRED)
+
+  add_executable(test_point_feature_calibrator tests/test_point_feature_calibrator.cpp src/PointFeatureCalibrator.cpp)
+  target_include_directories(test_point_feature_calibrator PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+  target_compile_features(test_point_feature_calibrator PRIVATE cxx_std_17)
+  ament_add_test(test_point_feature_calibrator COMMAND $<TARGET_FILE:test_point_feature_calibrator> GENERATE_RESULT_FOR_RETURN_CODE_ZERO)
 
   add_executable(test_pbod_feature_utils tests/test_pbod_feature_utils.cpp)
   target_include_directories(test_pbod_feature_utils PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)

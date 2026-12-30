@@ -28,6 +28,7 @@ def _stamp_key(message) -> tuple[int, int]:
 class DetectionVisualizationSynchronizer(Node):
     """Match detector outputs to their source clouds by exact timestamp."""
 
+    _REFERENCE_TOPICS = ("ground_truth_object_list", "visible_ground_truth", "ground_truth_without_points")
     _GRID_MAP_TOPICS = (
         "density_grid_map",
         "dynamic_grid_map",
@@ -46,7 +47,9 @@ class DetectionVisualizationSynchronizer(Node):
 
         self._clouds: OrderedDict[tuple[int, int], PointCloud2] = OrderedDict()
         self._auxiliary_clouds: OrderedDict[tuple[int, int], PointCloud2] = OrderedDict()
-        self._ground_truth_objects: OrderedDict[tuple[int, int], ObjectList] = OrderedDict()
+        self._references: dict[str, OrderedDict[tuple[int, int], ObjectList]] = {
+            topic: OrderedDict() for topic in self._REFERENCE_TOPICS
+        }
         self._grid_maps: dict[str, OrderedDict[tuple[int, int], OccupancyGrid]] = {
             topic: OrderedDict() for topic in self._GRID_MAP_TOPICS
         }
@@ -55,7 +58,7 @@ class DetectionVisualizationSynchronizer(Node):
         self._matched_count = 0
         self._missed_count = 0
         self._grid_map_publish_count = 0
-        self._tf_buffer = Buffer()
+        self._tf_buffer = Buffer(node=self)
         self._tf_listener = TransformListener(self._tf_buffer, self, spin_thread=False)
 
         visualization_output_qos = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.BEST_EFFORT)
@@ -65,7 +68,9 @@ class DetectionVisualizationSynchronizer(Node):
             PointCloud2, "synchronized_auxiliary_point_cloud", visualization_output_qos
         )
         self._objects_publisher = self.create_publisher(ObjectList, "synchronized_object_list", 1)
-        self._ground_truth_objects_publisher = self.create_publisher(ObjectList, "synchronized_ground_truth_object_list", 1)
+        self._reference_publishers = {
+            topic: self.create_publisher(ObjectList, f"synchronized_{topic}", 1) for topic in self._REFERENCE_TOPICS
+        }
         self._grid_map_publishers = {
             topic: self.create_publisher(OccupancyGrid, f"synchronized_{topic}", visualization_output_qos)
             for topic in self._GRID_MAP_TOPICS
@@ -74,8 +79,13 @@ class DetectionVisualizationSynchronizer(Node):
             self.create_subscription(PointCloud2, "point_cloud", self._on_cloud, qos_profile_sensor_data),
             self.create_subscription(PointCloud2, "auxiliary_point_cloud", self._on_auxiliary_cloud, qos_profile_sensor_data),
             self.create_subscription(ObjectList, "object_list", self._on_objects, 1),
-            self.create_subscription(ObjectList, "ground_truth_object_list", self._on_ground_truth_objects, 1),
         ]
+        for topic in self._REFERENCE_TOPICS:
+            self._input_subscriptions.append(
+                self.create_subscription(
+                    ObjectList, topic, lambda message, topic=topic: self._on_reference(topic, message), reliable_input_qos
+                )
+            )
         for topic in self._GRID_MAP_TOPICS:
             self._input_subscriptions.append(
                 self.create_subscription(
@@ -91,7 +101,12 @@ class DetectionVisualizationSynchronizer(Node):
             self.get_logger().info("Point-cloud time moved backwards; clearing synchronization cache")
             self._clouds.clear()
             self._auxiliary_clouds.clear()
-            self._ground_truth_objects.clear()
+            for cache in self._references.values():
+                # Labels can arrive before the first cloud of the new loop.
+                first = cache.get(stamp)
+                cache.clear()
+                if first is not None:
+                    cache[stamp] = first
             for grid_map_cache in self._grid_maps.values():
                 grid_map_cache.clear()
             self._matched_stamps.clear()
@@ -130,7 +145,6 @@ class DetectionVisualizationSynchronizer(Node):
         while len(self._matched_stamps) > self._cache_size:
             self._matched_stamps.popitem(last=False)
 
-        ground_truth_objects = self._ground_truth_objects.pop(stamp, None)
         self._cloud_publisher.publish(visualization_cloud)
         if auxiliary_cloud is not None:
             self._auxiliary_cloud_publisher.publish(auxiliary_cloud)
@@ -138,8 +152,10 @@ class DetectionVisualizationSynchronizer(Node):
             grid_map = grid_map_cache.pop(stamp, None)
             if grid_map is not None:
                 self._publish_grid_map(topic, grid_map)
-        if ground_truth_objects is not None:
-            self._ground_truth_objects_publisher.publish(ground_truth_objects)
+        for topic, cache in self._references.items():
+            reference = cache.pop(stamp, None)
+            if reference is not None:
+                self._reference_publishers[topic].publish(reference)
         self._objects_publisher.publish(message)
 
         self._matched_count += 1
@@ -173,22 +189,22 @@ class DetectionVisualizationSynchronizer(Node):
             )
         except TransformException as error:
             self.get_logger().warning(
-                f"Cannot transform synchronized point cloud from {cloud.header.frame_id} "
-                f"to {object_frame}: {error}"
+                f"Cannot transform synchronized point cloud from {cloud.header.frame_id} to {object_frame}: {error}"
             )
             return None
         return do_transform_cloud(cloud, transform)
 
-    def _on_ground_truth_objects(self, message: ObjectList) -> None:
+    def _on_reference(self, topic: str, message: ObjectList) -> None:
         stamp = _stamp_key(message)
         if stamp in self._matched_stamps:
-            self._ground_truth_objects_publisher.publish(message)
+            self._reference_publishers[topic].publish(message)
             return
 
-        self._ground_truth_objects[stamp] = message
-        self._ground_truth_objects.move_to_end(stamp)
-        while len(self._ground_truth_objects) > self._cache_size:
-            self._ground_truth_objects.popitem(last=False)
+        cache = self._references[topic]
+        cache[stamp] = message
+        cache.move_to_end(stamp)
+        while len(cache) > self._cache_size:
+            cache.popitem(last=False)
 
     def _on_grid_map(self, topic: str, message: OccupancyGrid) -> None:
         stamp = _stamp_key(message)

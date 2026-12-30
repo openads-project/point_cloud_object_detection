@@ -1,6 +1,10 @@
 /**:
   ros__parameters:
 
+    # Supplied by launch
+    # prediction.triton_server_url: "triton-server:8001"
+    # use_sim_time: false
+
     # Core node configuration
     prediction.model_repository: ""
     prediction.model_version: ""
@@ -8,7 +12,7 @@
     preprocessing.inference_frame: base_link
     output.frame: base_link
     output.grid_maps.frame: base_link
-    output.sensor_id: 0    
+    output.sensor_id: 0
     point_cloud_transport: raw
     prediction.use_shm: false
     prediction.cuda_input_shm: false
@@ -25,6 +29,22 @@
     # Model input feature selection
     input.point_feature_field: "intensity"
 
+    # Automatic feature calibration. Disable for a fixed value_threshold.
+    # preprocessing.point_feature.calibration.enable: true
+    # preprocessing.point_feature.calibration.reset_on_time_jump: true
+    # preprocessing.point_feature.calibration.percentile: 99.0
+    # preprocessing.point_feature.calibration.samples_per_cloud: 2048
+    # preprocessing.point_feature.calibration.minimum_samples: 20000
+    # preprocessing.point_feature.calibration.startup_duration_sec: 30.0
+    # preprocessing.point_feature.calibration.continuous: true
+    # preprocessing.point_feature.calibration.reference_frame: "map"
+    # preprocessing.point_feature.calibration.vehicle_frame: "base_link"
+    # preprocessing.point_feature.calibration.sample_distance_m: 5.0
+    # preprocessing.point_feature.calibration.window_distance_m: 500.0
+    # preprocessing.point_feature.calibration.update_distance_m: 50.0
+    # preprocessing.point_feature.calibration.smoothing_factor: 0.2
+    # preprocessing.point_feature.calibration.minimum_relative_change: 0.05
+
     # Confidence published in existence_probability and used for NMS filtering/ranking.
     # existence, existence_quality, or existence_quality_class
     # postprocessing.nms.score_mode: "existence_quality"
@@ -35,14 +55,13 @@
     postprocessing.merging.enabled: false
     postprocessing.merging.score_threshold: 0.5
 
-    # Runtime overrides for exported manifest defaults.
-    # preprocessing.detection_area.z_min: -1.0
+    # Manifest overrides (commented values match the demo model).
+    # preprocessing.detection_area.z_min: -0.5
     # preprocessing.detection_area.z_max: 4.0
-    # preprocessing.point_feature.value_threshold: 5000.0
-    # postprocessing.class_score_threshold: 0.0
-    # postprocessing.nms.score_threshold: [0.1]
+    # preprocessing.point_feature.value_threshold: 70.0
+    # postprocessing.nms.score_threshold: [0.2]
     # postprocessing.nms.iou_threshold: 0.2
-    # postprocessing.nms.max_num_objects: 64
+    # postprocessing.nms.max_num_objects: 256
 
     # Rectangular no-detection zone in inference_frame
     preprocessing.no_detection_zone.enabled: false

@@ -69,7 +69,9 @@ jobs:
           FAT_IMAGE: ghcr.io/${{ github.repository }}:${{ github.ref_type == 'tag' && github.ref_name || github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && 'latest' || format('latest_{0}_ci', steps.slug.outputs.slug) }}-${{ matrix.platform }}
           SLIM_MODEL_DIR: ${{ runner.temp }}/models
           SLIM_WORKSPACE: ${{ github.workspace }}
-          TARGET_CMAKE_ARGS: -DCMAKE_EXPORT_COMPILE_COMMANDS=1
+          TARGET_CMAKE_ARGS: >-
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=1
+            -Dament_cmake_clang_tidy_JOBS=3
 
   publish-manifests:
     needs: docker-ros

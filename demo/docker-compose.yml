@@ -1,5 +1,17 @@
 x-ros-common-env: &ros_common_env
-  RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+  RMW_IMPLEMENTATION: rmw_zenoh_cpp
+  ROS_DOMAIN_ID: ${ROS_DOMAIN_ID:-74}
+  ZENOH_CONFIG_OVERRIDE: >-
+    mode="client";connect/endpoints=["tcp/zenoh-router:${ZENOH_ROUTER_PORT:-17448}"];transport/shared_memory/enabled=true;transport/shared_memory/mode="init"
+
+# Zenoh and Triton both exchange data with the detector through shared memory.
+x-shared-ipc: &shared_ipc
+  ipc: service:zenoh-router
+  ulimits: &memlock
+    memlock: {soft: 1073741824, hard: 1073741824}
+  depends_on: &router_dependency
+    zenoh-router:
+      condition: service_healthy
 
 x-gpu-reservation: &gpu_reservation
   resources:
@@ -18,14 +30,28 @@ x-model-mount: &model_mount
     subpath: models
 
 services:
+  zenoh-router:
+    image: ghcr.io/openads-project/monitoring:v26.12.8
+    ipc: shareable
+    shm_size: 4g
+    ulimits: *memlock
+    environment:
+      RMW_IMPLEMENTATION: rmw_zenoh_cpp
+      ZENOH_CONFIG_OVERRIDE: >-
+        listen/endpoints=["tcp/0.0.0.0:${ZENOH_ROUTER_PORT:-17448}"];transport/shared_memory/enabled=true;transport/shared_memory/mode="init"
+    command: bash -lc 'exec ros2 run rmw_zenoh_cpp rmw_zenohd'
+    healthcheck:
+      test: [CMD, bash, -lc, "exec 3<>/dev/tcp/127.0.0.1/${ZENOH_ROUTER_PORT:-17448}"]
+      interval: 1s
+      timeout: 1s
+      retries: 30
+
   triton-server:
+    <<: *shared_ipc
     image: nvcr.io/nvidia/tritonserver:26.07-py3
     deploy:
       <<: *gpu_reservation
-    ipc: shareable
-    shm_size: "1gb"
     environment:
-      <<: *ros_common_env
       CUDA_VISIBLE_DEVICES: "0"
     volumes:
       - *model_mount
@@ -46,12 +72,14 @@ services:
       start_period: 600s
 
   point-cloud-object-detection-driving: &point_cloud_object_detection
+    <<: *shared_ipc
     profiles: [driving]
-    image: ghcr.io/openads-project/point_cloud_object_detection:v4.0.2-slim
+    # TODO: Pin ghcr.io/openads-project/point_cloud_object_detection:v4.1.0-slim after release.
+    image: ghcr.io/openads-project/point_cloud_object_detection:latest-slim_feature-point-feature-calibration_ci
     depends_on:
+      <<: *router_dependency
       triton-server:
         condition: service_healthy
-    ipc: "service:triton-server"
     environment:
       <<: *ros_common_env
       CUDA_VISIBLE_DEVICES: "0"
@@ -76,14 +104,14 @@ services:
       combined_grid_map_topic:=/demo/combined_grid_map
       static_grid_map_topic:=/demo/static_grid_map
       log_level:=info
-      use_sim_time:=false
+      use_sim_time:=true
       "
 
-  point-cloud-object-detection-pcd:
+  point-cloud-object-detection-karl:
     <<: *point_cloud_object_detection
-    profiles: [pcd]
+    profiles: [karl]
     volumes:
-      - ./config/point_cloud_object_detection.pcd.params.yml:/params.yml:ro
+      - ./config/point_cloud_object_detection.karl.params.yml:/params.yml:ro
       - *model_mount
 
   point-cloud-object-detection-nvidia:
@@ -94,6 +122,7 @@ services:
       - *model_mount
 
   visualization-sync:
+    <<: *shared_ipc
     image: ghcr.io/openads-project/monitoring:v26.12.8
     environment:
       <<: *ros_common_env
@@ -108,6 +137,8 @@ services:
       -r auxiliary_point_cloud:=/demo/no_detection_zone_points
       -r object_list:=/demo/objects
       -r ground_truth_object_list:=/object_list/lidar_01
+      -r visible_ground_truth:=/ground_truth/object_list/visible
+      -r ground_truth_without_points:=/ground_truth/object_list/no_points
       -r density_grid_map:=/demo/density_grid_map
       -r dynamic_grid_map:=/demo/dynamic_grid_map
       -r combined_grid_map:=/demo/combined_grid_map
@@ -116,14 +147,18 @@ services:
       -r synchronized_auxiliary_point_cloud:=/demo/synchronized_no_detection_zone_points
       -r synchronized_object_list:=/demo/synchronized_objects
       -r synchronized_ground_truth_object_list:=/demo/synchronized_ground_truth_objects
+      -r synchronized_visible_ground_truth:=/demo/synchronized_visible_ground_truth
+      -r synchronized_ground_truth_without_points:=/demo/synchronized_ground_truth_without_points
       -r synchronized_density_grid_map:=/demo/synchronized_density_grid_map
       -r synchronized_dynamic_grid_map:=/demo/synchronized_dynamic_grid_map
       -r synchronized_combined_grid_map:=/demo/synchronized_combined_grid_map
       -r synchronized_static_grid_map:=/demo/synchronized_static_grid_map
 
   grid-map-image-republisher:
+    <<: *shared_ipc
     image: ghcr.io/openads-project/monitoring:v26.12.8
     depends_on:
+      <<: *router_dependency
       visualization-sync:
         condition: service_started
     environment:
@@ -142,7 +177,9 @@ services:
       -r dynamic_grid_map_image:=/demo/synchronized_dynamic_grid_map_image
       -r combined_grid_map_image:=/demo/synchronized_combined_grid_map_image
       -r static_grid_map_image:=/demo/synchronized_static_grid_map_image
+
   ros-parameter-gui:
+    <<: *shared_ipc
     image: ghcr.io/openads-project/monitoring:v26.12.8
     environment:
       <<: *ros_common_env
@@ -153,6 +190,7 @@ services:
     command: bash -lc "rqt --standalone rqt_reconfigure --ros-args -r __node:=ros_parameter_gui"
 
   autonomy-datasets-driving:
+    <<: *shared_ipc
     profiles: [driving]
     image: ghcr.io/thinking-cars/autonomy_datasets:v1.3.0
     command: >
@@ -167,7 +205,7 @@ services:
       config:=/config/autonomy_datasets.params.yml
       "
     environment:
-      RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+      <<: *ros_common_env
       DISPLAY: ${DISPLAY}
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: all
@@ -188,6 +226,7 @@ services:
               capabilities: [gpu]
 
   autonomy-datasets-nvidia:
+    <<: *shared_ipc
     profiles: [nvidia]
     image: ghcr.io/thinking-cars/autonomy_datasets:v1.3.0
     command: >
@@ -204,7 +243,7 @@ services:
       config:=/config/autonomy_datasets.params.yml
       "
     environment:
-      RMW_IMPLEMENTATION: rmw_fastrtps_cpp
+      <<: *ros_common_env
       DISPLAY: ${DISPLAY}
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: all
@@ -228,24 +267,34 @@ services:
               count: all
               capabilities: [gpu]
 
-  pcd-publisher:
-    profiles: [pcd]
-    image: ghcr.io/openads-project/point_cloud_object_detection/pcd-publisher:v1.0.0-slim
+  bag-playback-karl:
+    <<: *shared_ipc
+    profiles: [karl]
+    image: ghcr.io/openads-project/monitoring:v26.12.8
     depends_on:
-      point-cloud-object-detection-pcd:
+      <<: *router_dependency
+      point-cloud-object-detection-karl:
         condition: service_started
     environment:
       <<: *ros_common_env
-      PCD_DIR: /pcds
-      PCD_GLOB: "*.pcd"
-      PCD_TOPIC: /lidar_01/point_cloud
-      PCD_FRAME_ID: base_link
-      PCD_PUBLISH_RATE_HZ: ${PCD_PUBLISH_RATE_HZ:-5.0}
+    volumes:
+      - type: image
+        source: ghcr.io/openads-project/point_cloud_object_detection/demo-data:v1.1.0
+        target: /data
+        read_only: true
+        image:
+          subpath: data
+    command: >
+      ros2 bag play /data/bag --rate 1.0 --clock-topics-all --loop --delay 5
+      --read-ahead-queue-size 100 --disable-keyboard-controls
+      --remap /perception/point_cloud_fusion/point_cloud:=/lidar_01/point_cloud
 
-  rviz-driving:
+  rviz-driving: &rviz
+    <<: *shared_ipc
     profiles: [driving]
     image: ghcr.io/openads-project/monitoring:v26.12.8
     depends_on:
+      <<: *router_dependency
       point-cloud-object-detection-driving:
         condition: service_started
       visualization-sync:
@@ -272,57 +321,36 @@ services:
       "
 
   rviz-nvidia:
+    <<: *rviz
     profiles: [nvidia]
-    image: ghcr.io/openads-project/monitoring:v26.12.8
     depends_on:
+      <<: *router_dependency
       point-cloud-object-detection-nvidia:
         condition: service_started
       visualization-sync:
         condition: service_started
       grid-map-image-republisher:
         condition: service_started
-    environment:
-      <<: *ros_common_env
-      DISPLAY: ${DISPLAY}
-      QT_X11_NO_MITSHM: "1"
-      NVIDIA_VISIBLE_DEVICES: all
-      NVIDIA_DRIVER_CAPABILITIES: all
-      PYTHONDONTWRITEBYTECODE: "1"
-    deploy:
-      <<: *gpu_reservation
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
       - ./rviz/config.nvidia.rviz:/root/.rviz2/config.rviz
       - ./rviz/reset_rviz_on_clock_jump.py:/opt/demo/reset_rviz_on_clock_jump.py:ro
-    command: >
-      bash -lc "
-      python3 /opt/demo/reset_rviz_on_clock_jump.py --
-      rviz2 -d /root/.rviz2/config.rviz --ros-args -r __node:=rviz -p use_sim_time:=true
-      "
 
-  rviz-pcd:
-    profiles: [pcd]
-    image: ghcr.io/openads-project/monitoring:v26.12.8
+  rviz-karl:
+    <<: *rviz
+    profiles: [karl]
     depends_on:
-      point-cloud-object-detection-pcd:
+      <<: *router_dependency
+      point-cloud-object-detection-karl:
         condition: service_started
       visualization-sync:
         condition: service_started
-    environment:
-      <<: *ros_common_env
-      DISPLAY: ${DISPLAY}
-      QT_X11_NO_MITSHM: "1"
-      NVIDIA_VISIBLE_DEVICES: all
-      NVIDIA_DRIVER_CAPABILITIES: all
-    deploy:
-      <<: *gpu_reservation
+      grid-map-image-republisher:
+        condition: service_started
     volumes:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
-      - ./rviz/config.pcd.rviz:/root/.rviz2/config.rviz
-    command: >
-      bash -lc "
-      rviz2 -d /root/.rviz2/config.rviz --ros-args -r __node:=rviz -p use_sim_time:=false
-      "
+      - ./rviz/config.karl.rviz:/root/.rviz2/config.rviz
+      - ./rviz/reset_rviz_on_clock_jump.py:/opt/demo/reset_rviz_on_clock_jump.py:ro
 
 volumes:
   triton-engine-cache:
